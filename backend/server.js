@@ -26,6 +26,7 @@ const {
     vectorizeHealth,
 } = require('./vectorize');
 const aiEnhance = require('./aiEnhance');
+const usage = require('./usage');
 
 // Tunable via Railway env vars; see .env.example.
 const MAX_UPLOAD_MB = clampInt(process.env.MAX_UPLOAD_MB, 1, 64, 15);
@@ -64,7 +65,7 @@ app.use(compression());
 const SITE_DIR = path.join(__dirname, '..');
 const SITE_INDEX = path.join(SITE_DIR, 'index.html');
 const SERVES_SITE = fs.existsSync(SITE_INDEX);
-const SITE_FILES = new Set(['/index.html', '/boxscript.js', '/admin.js', '/mockup.js', '/boxstyles.css']);
+const SITE_FILES = new Set(['/index.html', '/boxscript.js', '/admin.js', '/mockup.js', '/report.js', '/boxstyles.css']);
 
 if (SERVES_SITE) {
     // Tell the page where its API is. Empty means "this same server"; set
@@ -79,7 +80,7 @@ if (SERVES_SITE) {
     };
     app.get('/', sendIndex);
     app.get('/index.html', sendIndex);
-    app.get(/^\/(boxscript|admin|mockup)\.js$|^\/boxstyles\.css$/, (req, res) => {
+    app.get(/^\/(boxscript|admin|mockup|report)\.js$|^\/boxstyles\.css$/, (req, res) => {
         if (!SITE_FILES.has(req.path)) return res.sendStatus(404);
         res.sendFile(path.join(SITE_DIR, req.path));
     });
@@ -130,6 +131,55 @@ async function sendStored(res, key, notFound) {
 app.get('/admin/verify', requireAdmin, (req, res) => {
     res.json({ ok: true });
 });
+
+// ── Usage report: what gets counted, and the summary the Report tab reads ──
+
+// A random id the browser keeps in localStorage, so the report can say how many
+// different browsers used the tool. It identifies nobody; everyone shares one
+// password, so there is no person to attach it to.
+function clientIdOf(req) {
+    const id = String(req.header('x-client-id') || '');
+    return /^[A-Za-z0-9_-]{8,64}$/.test(id) ? id : null;
+}
+
+// Counting must never cost anyone their conversion or download, so a failed
+// write is logged and otherwise ignored.
+function recordUsage(evt) {
+    catalogStore.recordEvent(evt).catch((err) => console.warn('Usage event not recorded:', err.message));
+}
+
+// Only short strings and numbers are kept from what the browser sends.
+function cleanDetail(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    for (const [k, v] of Object.entries(raw).slice(0, 10)) {
+        if (!/^[A-Za-z]{1,24}$/.test(k)) continue;
+        if (typeof v === 'string' && v.trim()) out[k] = v.trim().slice(0, 120);
+        else if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    }
+    return Object.keys(out).length ? out : null;
+}
+
+// Logo conversions are counted where they happen (/api/convert/svg). These are
+// the actions that finish in the browser.
+const BROWSER_EVENTS = new Set(['mockup', 'download', 'login']);
+
+app.post('/api/track', requireAdmin, express.json({ limit: '4kb' }), (req, res) => {
+    const { kind, detail } = req.body || {};
+    if (!BROWSER_EVENTS.has(kind)) return res.status(400).json({ error: 'Unknown event.' });
+    recordUsage({ kind, client: clientIdOf(req), detail: cleanDetail(detail) });
+    res.status(204).end();
+});
+
+app.get('/admin/usage', requireAdmin, ah(async (req, res) => {
+    const now = Date.now();
+    const range = usage.parseRange(req.query.range);
+    const tz = usage.parseTzOffset(req.query.tz);
+    const trackingSince = await catalogStore.firstEventAt();
+    const win = usage.resolveWindow(range, now, tz, trackingSince);
+    const events = await catalogStore.listEvents(win.from, win.to);
+    res.json({ ...usage.summarize(events, win, now), trackingSince });
+}));
 
 // Public: frontend fetches this at load to merge admin-added entries into its dropdowns.
 app.get('/catalog', ah(async (req, res) => {
@@ -670,6 +720,9 @@ app.post('/api/convert/svg', requireAdmin, upload.single('image'), async (req, r
     let enhanceMeta = null;
     let enhanceError = null;
     let enhancedDataUrl = null;
+    // Every redraw attempt is billed, accepted or not, so the report adds them all.
+    let aiCostUsd = 0;
+    const usageSource = req.body.source === 'mockup' ? 'mockup' : 'convert';
 
     // Decode first: a file that was never going to trace must not be billed for.
     let probe;
@@ -757,6 +810,7 @@ app.post('/api/convert/svg', requireAdmin, upload.single('image'), async (req, r
                     console.warn(`Redraw attempt ${attempt} failed:`, genErr.message);
                     continue;
                 }
+                aiCostUsd += Number(enhanced.meta && enhanced.meta.estimatedCostUsd) || 0;
                 const black = await forceBlack(enhanced.buffer);
                 // What the verifier is shown is not what gets traced. The redraw
                 // is black artwork on a transparent sheet, and a vision model that
@@ -1007,6 +1061,17 @@ app.post('/api/convert/svg', requireAdmin, upload.single('image'), async (req, r
             ms = traced.ms;
         }
 
+        recordUsage({
+            kind: 'convert',
+            client: clientIdOf(req),
+            costUsd: aiCostUsd,
+            detail: {
+                source: usageSource,
+                ai: wantsEnhance ? (enhancedDataUrl ? 'redrawn' : 'fallback') : 'off',
+                engine,
+            },
+        });
+
         res.json({
             svg,
             eps,
@@ -1023,6 +1088,10 @@ app.post('/api/convert/svg', requireAdmin, upload.single('image'), async (req, r
             },
         });
     } catch (traceErr) {
+        recordUsage({
+            kind: 'convert', client: clientIdOf(req), costUsd: aiCostUsd, ok: false,
+            detail: { source: usageSource, error: traceErr.code === 'ETIMEDOUT' ? 'timeout' : 'trace' },
+        });
         if (traceErr.code === 'ETIMEDOUT') {
             console.error('VTracer timed out:', traceErr.message);
             return res.status(504).json({ error: 'Conversion took too long. Try a smaller image or fewer colours.' });

@@ -250,6 +250,21 @@ function bmSelectedTemplate() {
     return bmTemplates.find(function (t) { return t.id === id; }) || null;
 }
 
+// What the Report tab records about a mockup: which box, in which colours.
+function bmUsageDetail() {
+    const tpl = bmSelectedTemplate();
+    const optionText = function (id) {
+        const sel = document.getElementById(id);
+        const opt = sel && sel.options[sel.selectedIndex];
+        return opt && opt.value ? opt.textContent.trim() : '';
+    };
+    return {
+        template: tpl ? [tpl.styleLabel, tpl.typeLabel, tpl.sizeLabel].filter(Boolean).join(' · ') : '',
+        colour: optionText('bmColor'),
+        print: optionText('bmPrintColor'),
+    };
+}
+
 // Swap the palette whenever the chosen die-line changes.
 function bmSyncColoursToTemplate() {
     const tpl = bmSelectedTemplate();
@@ -782,10 +797,11 @@ async function bmCleanLogoWithAi(file) {
     form.append('image', file);
     form.append('enhance', 'true');
     form.append('removeBackground', 'true');
+    form.append('source', 'mockup');   // counted as part of a mockup, not as a Convert Logo conversion
 
     const res = await fetch(BACKEND_URL + '/api/convert/svg', {
         method: 'POST',
-        headers: { 'x-admin-password': sessionStorage.getItem('dashboardAdminPassword') || '' },
+        headers: adminAuthHeaders(),
         body: form,
     });
     if (!res.ok) {
@@ -1304,6 +1320,7 @@ document.getElementById('bmGenerate').addEventListener('click', async function (
             document.getElementById('bm3dMeta').textContent = '3D preview unavailable in this browser.';
         }
         showAdminMsg(msg, 'Done — drag the logo if it needs nudging, then download.', false);
+        trackUsage('mockup', bmUsageDetail());
     } catch (err) {
         showAdminMsg(msg, err.message, true);
     } finally {
@@ -1822,6 +1839,7 @@ document.getElementById('bmDownload').addEventListener('click', async function (
     a.href = out;
     a.download = (tpl ? tpl.id : 'mockup') + '-mockup.png';
     a.click();
+    trackUsage('download', Object.assign({ what: 'mockup-png' }, bmUsageDetail()));
     } finally {
         button.disabled = false;
         button.textContent = label;
@@ -1898,6 +1916,7 @@ document.getElementById('bmDownloadSvg').addEventListener('click', async functio
         a.download = (tpl ? tpl.id : 'mockup') + '-mockup.svg';
         a.click();
         URL.revokeObjectURL(url);
+        trackUsage('download', Object.assign({ what: 'mockup-svg' }, bmUsageDetail()));
 
         const objects = (data.svg.match(/<path/g) || []).length;
         showAdminMsg(msg, 'Vector downloaded — ' + objects + ' separate objects, ungroup in CorelDRAW to edit them.', false);

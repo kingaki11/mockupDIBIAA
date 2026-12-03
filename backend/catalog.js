@@ -36,6 +36,23 @@ function withDefaults(parsed) {
     return { ...EMPTY_CATALOG, ...(parsed || {}) };
 }
 
+// ── Usage events ─────────────────────────────────────────────────────────────
+// One row per thing worth counting (a logo converted, a mockup made, a download,
+// a login), read back by the Report tab. Time is epoch milliseconds, so the
+// database's own timezone never shifts a day boundary.
+
+function normalizeEvent(evt) {
+    const cost = Number(evt.costUsd);
+    return {
+        at: Number.isFinite(evt.at) ? evt.at : Date.now(),
+        kind: String(evt.kind || '').slice(0, 40),
+        client: evt.client ? String(evt.client).slice(0, 64) : null,
+        costUsd: Number.isFinite(cost) && cost > 0 ? Math.round(cost * 10000) / 10000 : null,
+        ok: evt.ok !== false,
+        detail: evt.detail && typeof evt.detail === 'object' ? evt.detail : null,
+    };
+}
+
 // ── Keys ─────────────────────────────────────────────────────────────────────
 
 const templateKey = (id, ext) => `templates/${id}.${ext || 'png'}`;
@@ -62,6 +79,17 @@ function fileStore() {
     // DATA_DIR is the generic setting; the Railway volume is kept as before.
     const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
     const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
+    // One JSON object per line: appending never rewrites what is already there.
+    const EVENTS_FILE = path.join(DATA_DIR, 'events.ndjson');
+    const readEvents = () => {
+        if (!fs.existsSync(EVENTS_FILE)) return [];
+        const out = [];
+        for (const line of fs.readFileSync(EVENTS_FILE, 'utf8').split('\n')) {
+            if (!line) continue;
+            try { out.push(normalizeEvent(JSON.parse(line))); } catch (e) { /* a torn last line */ }
+        }
+        return out;
+    };
     const resolve = (key) => {
         assertSafeKey(key);
         const p = path.resolve(DATA_DIR, key);
@@ -106,6 +134,17 @@ function fileStore() {
             const p = resolve(prefix.replace(/\/+$/, ''));
             fs.rmSync(p, { recursive: true, force: true });
         },
+        async recordEvent(evt) {
+            fs.mkdirSync(DATA_DIR, { recursive: true });
+            fs.appendFileSync(EVENTS_FILE, JSON.stringify(normalizeEvent(evt)) + '\n');
+        },
+        async listEvents(fromMs, toMs) {
+            return readEvents().filter((e) => e.at >= fromMs && e.at < toMs);
+        },
+        async firstEventAt() {
+            const all = readEvents();
+            return all.length ? Math.min(...all.map((e) => e.at)) : null;
+        },
     };
 }
 
@@ -147,6 +186,41 @@ function mysqlStore() {
                 size INT UNSIGNED NOT NULL,
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
             ) ENGINE=InnoDB`);
+            await db().query(`CREATE TABLE IF NOT EXISTS app_events (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                at_ms BIGINT NOT NULL,
+                kind VARCHAR(40) CHARACTER SET ascii NOT NULL,
+                client VARCHAR(64) CHARACTER SET ascii NULL,
+                cost_usd DECIMAL(10,4) NULL,
+                ok TINYINT(1) NOT NULL DEFAULT 1,
+                detail TEXT NULL,
+                KEY idx_at (at_ms)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+        },
+        async recordEvent(evt) {
+            const e = normalizeEvent(evt);
+            await db().query(
+                'INSERT INTO app_events (at_ms, kind, client, cost_usd, ok, detail) VALUES (?, ?, ?, ?, ?, ?)',
+                [e.at, e.kind, e.client, e.costUsd, e.ok ? 1 : 0, e.detail ? JSON.stringify(e.detail) : null],
+            );
+        },
+        async listEvents(fromMs, toMs) {
+            const [rows] = await db().query(
+                'SELECT at_ms, kind, client, cost_usd, ok, detail FROM app_events WHERE at_ms >= ? AND at_ms < ? ORDER BY at_ms',
+                [fromMs, toMs],
+            );
+            return rows.map((r) => {
+                let detail = null;
+                try { detail = r.detail ? JSON.parse(r.detail) : null; } catch (e) { /* keep null */ }
+                return normalizeEvent({
+                    at: Number(r.at_ms), kind: r.kind, client: r.client,
+                    costUsd: r.cost_usd == null ? null : Number(r.cost_usd), ok: Boolean(r.ok), detail,
+                });
+            });
+        },
+        async firstEventAt() {
+            const [rows] = await db().query('SELECT MIN(at_ms) AS first FROM app_events');
+            return rows.length && rows[0].first != null ? Number(rows[0].first) : null;
         },
         async readCatalog() {
             const [rows] = await db().query('SELECT v FROM app_kv WHERE k = ?', ['catalog']);
@@ -203,6 +277,9 @@ module.exports = {
     getFile: store.getFile,
     deleteFile: store.deleteFile,
     deletePrefix: store.deletePrefix,
+    recordEvent: store.recordEvent,
+    listEvents: store.listEvents,
+    firstEventAt: store.firstEventAt,
     templateKey,
     templateColorKey,
     templateColorPrefix,

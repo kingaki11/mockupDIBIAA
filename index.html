@@ -26,6 +26,7 @@
             <div class="app-tabbar" role="tablist">
                 <button type="button" class="app-tab" data-tab="convert">🔄 Convert Logo</button>
                 <button type="button" class="app-tab" data-tab="boxmockup">🎁 Mockup</button>
+                <button type="button" class="app-tab" data-tab="report">📊 Report</button>
             </div>
             <span id="siteLogoutLink" class="app-logout-link">Log out</span>
         </div>
@@ -242,6 +243,57 @@
         </div>
         </div>
 
+        <!-- ── Report: how much the tool is being used ── -->
+        <div id="tabPanel-report" class="tab-panel" style="display:none;">
+        <div id="reportPanel" class="admin-panel">
+            <div class="admin-card">
+                <div class="rp-head">
+                    <div>
+                        <h2>Usage report</h2>
+                        <p id="rpSince" class="admin-card-hint rp-since"></p>
+                    </div>
+                    <div class="rp-range" role="group" aria-label="Time range">
+                        <button type="button" data-range="today">Today</button>
+                        <button type="button" data-range="7d">7 days</button>
+                        <button type="button" data-range="30d" class="active" aria-pressed="true">30 days</button>
+                        <button type="button" data-range="90d">90 days</button>
+                        <button type="button" data-range="all">All time</button>
+                    </div>
+                </div>
+                <div id="rpMsg" class="admin-msg"></div>
+                <div id="rpTiles" class="rp-tiles"></div>
+            </div>
+
+            <div class="admin-card">
+                <h2 id="rpChartTitle">Activity per day</h2>
+                <div id="rpLegend" class="rp-legend"></div>
+                <div id="rpChart" class="rp-chart"></div>
+                <details class="bm-details rp-table-details">
+                    <summary>Show as table</summary>
+                    <div id="rpTable" class="rp-table-wrap"></div>
+                </details>
+            </div>
+
+            <div class="rp-two">
+                <div class="admin-card">
+                    <h2>Most-used boxes</h2>
+                    <p class="admin-card-hint">Mockups made, by die-line.</p>
+                    <div id="rpTopTemplates"></div>
+                </div>
+                <div class="admin-card">
+                    <h2>Most-used box colours</h2>
+                    <p class="admin-card-hint">Mockups made, by box colour.</p>
+                    <div id="rpTopColours"></div>
+                </div>
+            </div>
+
+            <div class="admin-card">
+                <h2>Recent activity</h2>
+                <div id="rpRecent" class="rp-recent"></div>
+            </div>
+        </div>
+        </div>
+
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/4.5.0/fabric.min.js"></script>
@@ -249,6 +301,7 @@
     <script src="boxscript.js"></script>
     <script src="admin.js"></script>
     <script src="mockup.js"></script>
+    <script src="report.js"></script>
 </body>
 
 </html>

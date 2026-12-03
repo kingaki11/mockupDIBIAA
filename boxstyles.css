@@ -1706,3 +1706,190 @@ h2 {
         order: 3;
     }
 }
+
+/* ── Report tab ──
+   Chart colours are the validated reference pair (blue, orange); orange sits
+   under 3:1 on white, so the chart always has a legend, a tooltip and a table
+   view rather than relying on the colour alone. */
+#reportPanel {
+    width: 100%;
+    max-width: 1100px;
+    --rp-s1: #257de0;
+    --rp-s2: #f47230;
+    --rp-grid: #e2e8f0;
+    --rp-axis: #64748b;
+}
+
+.rp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 20px;
+}
+.rp-since { margin-bottom: 16px; }
+
+.rp-range {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    margin-bottom: 14px;
+}
+.rp-range button {
+    padding: 8px 12px;
+    font-size: 13px;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 7px;
+}
+.rp-range button:hover { color: var(--text); }
+.rp-range button.active {
+    background: var(--white);
+    color: var(--blue);
+    box-shadow: 0 1px 3px rgba(15,23,42,.12);
+}
+
+.rp-tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+.rp-tile {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 14px 16px;
+    min-width: 0;
+}
+.rp-tile-label { font-size: 12.5px; color: var(--muted); }
+.rp-tile-value {
+    font-size: 28px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.2;
+    margin: 4px 0 2px;
+}
+.rp-tile-note { font-size: 12px; color: var(--muted); line-height: 1.4; }
+
+.rp-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    margin: 8px 0 10px;
+    font-size: 12.5px;
+    color: var(--text);
+}
+.rp-legend-item { display: inline-flex; align-items: center; gap: 7px; }
+.rp-key {
+    display: inline-block;
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    flex: none;
+}
+
+.rp-chart { position: relative; min-height: 120px; }
+.rp-svg { display: block; max-width: 100%; outline: none; }
+.rp-svg:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 4px; }
+.rp-grid { stroke: var(--rp-grid); stroke-width: 1; shape-rendering: crispEdges; }
+.rp-axis { fill: var(--rp-axis); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rp-band { fill: #f1f5f9; }
+
+.rp-tip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--text);
+    white-space: nowrap;
+    z-index: 2;
+}
+.rp-tip-head { color: var(--muted); margin-bottom: 4px; }
+.rp-tip-row { display: flex; align-items: center; gap: 6px; line-height: 1.6; }
+.rp-tip-row strong { font-variant-numeric: tabular-nums; }
+
+.rp-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 120px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    background: var(--bg);
+    border-radius: var(--radius-sm);
+}
+.rp-empty-sm { min-height: 64px; }
+
+.rp-table-details { margin-top: 16px; }
+.rp-table-details summary { font-size: 13px; font-weight: 600; color: var(--muted); }
+.rp-table-wrap { margin-top: 10px; max-height: 320px; overflow-y: auto; }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--text); }
+.rp-table th {
+    position: sticky;
+    top: 0;
+    background: var(--white);
+    text-align: left;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+}
+.rp-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.rp-table td:first-child { white-space: nowrap; }
+.rp-num { text-align: right; font-variant-numeric: tabular-nums; }
+.rp-table th.rp-num { text-align: right; }
+
+.rp-two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 20px;
+}
+
+.rp-bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--text);
+}
+.rp-bar-label { overflow-wrap: anywhere; }
+.rp-bar-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.rp-bar-track { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--blue-xlight); }
+.rp-bar-fill { height: 100%; border-radius: 4px; background: var(--rp-s1); }
+
+.rp-recent-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--text);
+}
+.rp-recent-row:last-child { border-bottom: none; }
+.rp-recent-text { overflow-wrap: anywhere; }
+.rp-recent-when { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+@media (max-width: 760px) {
+    .rp-two { grid-template-columns: 1fr; }
+    .rp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 479px) {
+    .rp-range { display: flex; width: 100%; flex-wrap: nowrap; gap: 2px; }
+    .rp-range button { flex: 1; padding: 8px 4px; font-size: 12.5px; white-space: nowrap; }
+    .rp-tile { padding: 12px; }
+    .rp-tile-value { font-size: 24px; }
+    .rp-table { font-size: 12.5px; }
+    .rp-table th, .rp-table td { padding: 6px 5px; }
+}

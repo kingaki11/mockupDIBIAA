@@ -8,8 +8,37 @@ function getStoredAdminPassword() {
     return sessionStorage.getItem('dashboardAdminPassword') || '';
 }
 
+// A random id this browser keeps, so the Report tab can count how many different
+// browsers use the tool. It names nobody — everyone shares one password.
+function getClientId() {
+    try {
+        let id = localStorage.getItem('mockupClientId');
+        if (!id) {
+            id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2))
+                .replace(/[^A-Za-z0-9_-]/g, '');
+            localStorage.setItem('mockupClientId', id);
+        }
+        return id;
+    } catch (e) {
+        return '';   // storage blocked: still works, just not counted as a device
+    }
+}
+
 function adminAuthHeaders(extra) {
-    return Object.assign({ 'x-admin-password': getStoredAdminPassword() }, extra || {});
+    return Object.assign({ 'x-admin-password': getStoredAdminPassword(), 'x-client-id': getClientId() }, extra || {});
+}
+
+// Counts something the user just finished, for the Report tab. Fire and forget:
+// a report that misses one event is better than a download that waits on it.
+function trackUsage(kind, detail) {
+    try {
+        fetch(BACKEND_URL + '/api/track', {
+            method: 'POST',
+            keepalive: true,
+            headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ kind: kind, detail: detail || null }),
+        }).catch(function () { /* not worth bothering the user about */ });
+    } catch (e) { /* ditto */ }
 }
 
 function showAdminMsg(el, text, isError) {
@@ -60,6 +89,7 @@ document.getElementById('siteLoginBtn').addEventListener('click', async function
             document.getElementById('sitePassword').value = '';
             msg.className = 'login-msg';
             showAppContent();
+            trackUsage('login');
         } else {
             msg.textContent = 'Wrong password.';
             msg.className = 'login-msg error';
@@ -81,11 +111,11 @@ document.getElementById('siteLogoutLink').addEventListener('click', function () 
     showLoginScreen();
 });
 
-// ── Tabs: Convert Logo / Mockup ──
-// Both sit in the same logged-in area — switching tabs is pure visibility
-// toggling, no separate password step for either.
+// ── Tabs: Convert Logo / Mockup / Report ──
+// All sit in the same logged-in area — switching tabs is pure visibility
+// toggling, no separate password step for any of them.
 
-const TAB_IDS = ['convert', 'boxmockup'];
+const TAB_IDS = ['convert', 'boxmockup', 'report'];
 
 function switchTab(tab) {
     TAB_IDS.forEach(function (id) {
@@ -112,6 +142,8 @@ function switchTab(tab) {
     // Templates are fetched on open rather than at load, so one uploaded in
     // another session shows up without a page refresh.
     if (tab === 'boxmockup' && typeof bmLoadTemplates === 'function') bmLoadTemplates();
+    // Same idea: the report is fetched fresh every time it is opened.
+    if (tab === 'report' && typeof rpLoad === 'function') rpLoad();
 }
 
 document.querySelectorAll('.app-tab').forEach(function (btn) {
@@ -211,6 +243,7 @@ document.getElementById('convertBtn').addEventListener('click', async function (
     formData.append('image', selectedLogoFile);
     formData.append('removeBackground', 'true');
     formData.append('enhance', 'true');
+    formData.append('source', 'convert');   // so the report tells this tab's conversions from the Mockup tab's
 
     this.disabled = true;
     const originalLabel = this.textContent;
@@ -312,6 +345,7 @@ document.getElementById('downloadConvertedSVG').addEventListener('click', functi
     if (!convertedSVG) return;
     const base = selectedLogoFile ? selectedLogoFile.name.replace(/\.[^.]+$/, '') + '-traced' : 'logo-traced';
     downloadTextFile(convertedSVG, base + '.svg', 'image/svg+xml');
+    trackUsage('download', { what: 'logo-svg' });
 });
 
 // Take the upload ceiling from the server rather than trusting a copy of the
